@@ -25,7 +25,33 @@
 
 ## 快速开始
 
-### 1. 下载预编译二进制（Linux `amd64` / `arm64` / `armv7`）
+### 1. 一键部署脚本（Linux + systemd，含交互式配置问答）
+
+自动识别 `amd64` / `arm64` / `armv7` 架构、校验 SHA256、交互式生成 `/etc/mediaproxy/config.yaml` 并注册启用 `systemd` 服务：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/YoghurtGuy/openlistProxy/main/deploy/install.sh | sudo bash
+```
+
+升级（保留现有配置）与卸载：
+
+```bash
+# 更新到最新版本
+curl -fsSL https://raw.githubusercontent.com/YoghurtGuy/openlistProxy/main/deploy/install.sh | sudo bash -s -- --update
+
+# 卸载服务
+curl -fsSL https://raw.githubusercontent.com/YoghurtGuy/openlistProxy/main/deploy/install.sh | sudo bash -s -- --uninstall
+```
+
+如需在国内服务器使用镜像加速下载或无交互静默安装，可传 `--mirror` 与 `-y`：
+
+```bash
+OPENLIST_URL="http://127.0.0.1:5244" OPENLIST_TOKEN="your-openlist-token" \
+  curl -fsSL https://raw.githubusercontent.com/YoghurtGuy/openlistProxy/main/deploy/install.sh | \
+  sudo -E bash -s -- -y --mirror https://ghfast.top/
+```
+
+### 2. 手动下载预编译二进制（Linux `amd64` / `arm64` / `armv7`）
 
 GitHub Actions 会在每次推送 `v*` 标签（如 `v0.1.0`）时自动运行测试并发布 Linux 预编译包：
 
@@ -48,7 +74,7 @@ git tag -a v0.1.1 -m "Release v0.1.1"
 git push origin v0.1.1
 ```
 
-### 2. 从源码编译运行（Go 1.22+）
+### 3. 从源码编译运行（Go 1.22+）
 
 ```bash
 go mod tidy
@@ -59,7 +85,7 @@ cp configs/config.example.yaml config.yaml
 ./mediastreamproxy -config config.yaml
 ```
 
-### 3. Docker Compose 部署
+### 4. Docker Compose 部署
 
 ```bash
 cd deploy
@@ -67,7 +93,7 @@ export OPENLIST_TOKEN="your-openlist-admin-token"
 docker compose up -d --build
 ```
 
-### 4. Systemd 部署
+### 5. Systemd 手动部署
 
 ```bash
 sudo useradd -r -s /sbin/nologin mediaproxy || true
