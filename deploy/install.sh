@@ -145,6 +145,7 @@ prompt_input() {
       printf "%s: " "$label" >/dev/tty
     fi
     IFS= read -r input </dev/tty || input=""
+    input="$(printf "%s" "$input" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
     if [ -z "$input" ]; then
       input="$default_val"
     fi
@@ -265,7 +266,7 @@ resolve_version() {
   fi
 
   local api_url="https://api.github.com/repos/${REPO}/releases/latest"
-  log_info "正在查询最新版本 (${REPO})..."
+  log_info "正在查询最新版本 (${REPO})..." >&2
   local json=""
   json="$(curl -fsSL --connect-timeout 10 --max-time 20 "$api_url")" || {
     log_err "无法从 GitHub API 获取最新版本信息，请检查网络或使用 --version / --mirror 参数"
@@ -281,10 +282,20 @@ resolve_version() {
   echo "$tag"
 }
 
+TMP_DIR=""
+
+cleanup_tmp() {
+  if [ -n "${TMP_DIR:-}" ] && [ -d "$TMP_DIR" ]; then
+    rm -rf "$TMP_DIR"
+  fi
+}
+
+trap cleanup_tmp EXIT
+
 download_and_install_binary() {
   local version="$1"
   local arch_label="$2"
-  local mirro
+  local mirror
   mirror="$(normalize_mirror "$GITHUB_MIRROR")"
 
   local archive_name="${BIN_NAME}_${version}_${arch_label}.tar.gz"
@@ -292,9 +303,8 @@ download_and_install_binary() {
   local archive_url="${mirror}${base_url}/${archive_name}"
   local checksums_url="${mirror}${base_url}/checksums.txt"
 
-  local tmp_di
-  tmp_dir="$(mktemp -d)"
-  trap 'rm -rf "$tmp_dir"' RETURN
+  TMP_DIR="$(mktemp -d)"
+  local tmp_dir="$TMP_DIR"
 
   log_info "正在下载 ${archive_name}..."
   curl -fL --retry 3 --connect-timeout 15 --progress-bar "$archive_url" -o "${tmp_dir}/${archive_name}"
@@ -390,7 +400,7 @@ interactive_config_wizard() {
   MAX_UPSTREAM_CONCURRENCY="$(prompt_input "13. 全局最大上游回源并发数 (upstream.max_concurrency)" "$MAX_UPSTREAM_CONCURRENCY" 1)"
   LOG_LEVEL="$(prompt_input "14. 日志级别 (debug/info/warn/error)" "$LOG_LEVEL" 1)"
 
-  printf "\n------------------ 配置摘要确认 ------------------\n" >/dev/tty
+  printf -- "\n------------------ 配置摘要确认 ------------------\n" >/dev/tty
   printf "  监听地址         : %s\n" "$LISTEN_ADDR" >/dev/tty
   printf "  代理前缀         : %s\n" "$PROXY_PREFIX" >/dev/tty
   printf "  OpenList 地址    : %s\n" "$OPENLIST_URL" >/dev/tty
@@ -405,7 +415,7 @@ interactive_config_wizard() {
   fi
   printf "  分片大小 / 预取  : %s / 窗口 %s\n" "$CHUNK_SIZE" "$PREFETCH_WINDOW" >/dev/tty
   printf "  最大回源并发     : %s\n" "$MAX_UPSTREAM_CONCURRENCY" >/dev/tty
-  printf "--------------------------------------------------\n\n" >/dev/tty
+  printf -- "--------------------------------------------------\n\n" >/dev/tty
 
   if ! prompt_yes_no "确认以上配置并开始安装?" "y"; then
     log_warn "已取消部署。"
@@ -507,7 +517,7 @@ EOF
 ensure_cache_dir() {
   local dir_from_cfg="$CACHE_DIR"
   if [ -f "$CONFIG_FILE" ]; then
-    local parsed_di
+    local parsed_dir
     parsed_dir="$(sed -n 's/^[[:space:]]*dir:[[:space:]]*"\?\([^"#]*\)"\?/\1/p' "$CONFIG_FILE" | head -n 1 | xargs || true)"
     if [ -n "$parsed_dir" ]; then
       dir_from_cfg="$parsed_dir"
@@ -570,7 +580,7 @@ start_and_verify_service() {
 
   local port_or_addr="$LISTEN_ADDR"
   if [ -f "$CONFIG_FILE" ]; then
-    local cfg_add
+    local cfg_addr
     cfg_addr="$(sed -n 's/^[[:space:]]*listen_addr:[[:space:]]*"\?\([^"#]*\)"\?/\1/p' "$CONFIG_FILE" | head -n 1 | xargs || true)"
     if [ -n "$cfg_addr" ]; then
       port_or_addr="$cfg_addr"
@@ -684,12 +694,12 @@ main() {
 
     local version
     version="$(resolve_version)"
-    ensure_service_use
+    ensure_service_user
     download_and_install_binary "$version" "$arch_label"
     if [ "$write_cfg" -eq 1 ]; then
       write_config_file
     fi
-    ensure_cache_di
+    ensure_cache_dir
     write_systemd_service
     start_and_verify_service
     print_summary
@@ -700,9 +710,9 @@ main() {
     fi
     local version
     version="$(resolve_version)"
-    ensure_service_use
+    ensure_service_user
     download_and_install_binary "$version" "$arch_label"
-    ensure_cache_di
+    ensure_cache_dir
     write_systemd_service
     start_and_verify_service
     log_ok "升级完成 (${version})，已保留原配置 ${CONFIG_FILE}"
