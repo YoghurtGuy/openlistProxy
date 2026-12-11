@@ -1,0 +1,10 @@
+bin/
+dist/
+*.exe
+*.test
+*.prof
+*.out
+cache/
+tmp/
+.env
+config.yaml

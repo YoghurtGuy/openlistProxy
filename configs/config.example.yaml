@@ -1,0 +1,78 @@
+server:
+  listen_addr: ":8080"
+  proxy_prefix: "/proxy"
+  # Allow requests without /proxy prefix (e.g. when OpenList DownProxyURL is https://proxy.example.com)
+  allow_root_proxy: true
+  read_header_timeout: "15s"
+  idle_timeout: "120s"
+  shutdown_timeout: "30s"
+
+openlist:
+  # Address of your OpenList instance
+  url: "http://127.0.0.1:5244"
+  # OpenList Admin Token (used both to call POST /api/fs/link and as default HMAC sign secret)
+  token: "your-openlist-admin-token"
+  # Optional override if sign secret differs from token
+  sign_secret: ""
+  # Set true only on trusted private LAN / debugging
+  disable_sign: false
+  link_cache_ttl: "4m"
+  request_timeout: "15s"
+
+routing:
+  # "proxy" (slice + prefetch) or "direct" (302 redirect)
+  default_mode: "proxy"
+  allow_query_override: true
+  proxy_paths:
+    - "/GoogleDrive"
+    - "/OneDrive"
+  direct_paths: []
+  proxy_domains:
+    - "googleapis.com"
+    - "googleusercontent.com"
+    - "sharepoint.com"
+    - "1drv.com"
+    - "onedrive.com"
+    - "live.com"
+  direct_domains: []
+  # Clients from these country codes (via CF-IPCountry header) receive 302 direct redirects when headers aren't required
+  direct_countries: []
+  country_header: "CF-IPCountry"
+  force_direct_with_headers: false
+
+cache:
+  # "disk", "memory", or "hybrid" (Memory L1 + NVMe Disk L2)
+  mode: "hybrid"
+  dir: "/var/cache/mediaproxy"
+  max_size: "20GB"
+  max_memory_size: "512MB"
+  ttl: "24h"
+  sweep_interval: "5m"
+
+chunk:
+  # Fixed chunk size: 8MB or 16MB recommended for 4K remux playback
+  size: "8MB"
+  # Sliding-window prefetch chunks ahead (N+1 .. N+K)
+  prefetch_window: 3
+  prefetch_concurrency: 8
+  prefetch_per_file_concurrency: 2
+  prefetch_queue_size: 256
+  # Allow active chunk fetch to complete and cache even if client disconnects mid-chunk
+  detach_on_client_cancel: true
+
+upstream:
+  max_concurrency: 32
+  max_idle_conns: 200
+  max_idle_conns_per_host: 64
+  dial_timeout: "10s"
+  tls_handshake_timeout: "10s"
+  response_header_timeout: "30s"
+  chunk_timeout: "5m"
+  max_retries: 3
+  retry_base_delay: "500ms"
+  retry_max_delay: "10s"
+  user_agent: "MediaStreamProxy/1.0"
+
+log:
+  level: "info"
+  format: "text"

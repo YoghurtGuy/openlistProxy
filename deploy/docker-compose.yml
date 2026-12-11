@@ -1,0 +1,38 @@
+services:
+  mediastreamproxy:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    container_name: mediastreamproxy
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      LISTEN_ADDR: ":8080"
+      OPENLIST_URL: "http://host.docker.internal:5244"
+      OPENLIST_TOKEN: "${OPENLIST_TOKEN:?OPENLIST_TOKEN is required}"
+      DISABLE_SIGN: "false"
+      CACHE_MODE: "hybrid"
+      CACHE_DIR: "/var/cache/mediaproxy"
+      MAX_CACHE_SIZE: "20GB"
+      MAX_MEMORY_CACHE_SIZE: "512MB"
+      CHUNK_SIZE: "8MB"
+      PREFETCH_WINDOW: "3"
+      PREFETCH_CONCURRENCY: "8"
+      MAX_UPSTREAM_CONCURRENCY: "32"
+      LOG_LEVEL: "info"
+    volumes:
+      - ../configs/config.example.yaml:/etc/mediaproxy/config.yaml:ro
+      - mediaproxy_cache:/var/cache/mediaproxy
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+volumes:
+  mediaproxy_cache:
+    driver: local

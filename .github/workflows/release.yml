@@ -1,0 +1,105 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag name (e.g. v0.1.0). Leave empty to auto-generate."
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build & Publish Linux Releases
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Determine release metadata
+        id: meta
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag }}"
+            if [ -z "$TAG" ]; then
+              TAG="v0.0.0-manual-${GITHUB_SHA::7}"
+            fi
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "commit=${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+          echo "build_time=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+
+      - name: Vet & Test with race detector
+        run: |
+          go vet ./...
+          go test -v -race ./...
+
+      - name: Build Linux amd64 / arm64 / armv7 archives
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.meta.outputs.tag }}"
+          COMMIT="${{ steps.meta.outputs.commit }}"
+          BUILD_TIME="${{ steps.meta.outputs.build_time }}"
+          LDFLAGS="-s -w -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.buildTime=${BUILD_TIME}"
+
+          rm -rf dist
+          mkdir -p dist
+
+          build_target() {
+            local os="$1"
+            local arch="$2"
+            local arm="$3"
+            local label="$4"
+
+            local stage="dist/stage_${label}"
+            mkdir -p "${stage}"
+
+            if [ -n "${arm}" ]; then
+              CGO_ENABLED=0 GOOS="${os}" GOARCH="${arch}" GOARM="${arm}" \
+                go build -trimpath -ldflags="${LDFLAGS}" -o "${stage}/mediastreamproxy" ./cmd/server
+            else
+              CGO_ENABLED=0 GOOS="${os}" GOARCH="${arch}" \
+                go build -trimpath -ldflags="${LDFLAGS}" -o "${stage}/mediastreamproxy" ./cmd/server
+            fi
+
+            cp configs/config.example.yaml "${stage}/config.example.yaml"
+            cp deploy/mediastreamproxy.service "${stage}/mediastreamproxy.service"
+            cp README.md "${stage}/README.md"
+
+            tar -C "${stage}" -czf "dist/mediastreamproxy_${VERSION}_${label}.tar.gz" .
+            rm -rf "${stage}"
+          }
+
+          build_target linux amd64 "" "linux_amd64"
+          build_target linux arm64 "" "linux_arm64"
+          build_target linux arm   "7" "linux_armv7"
+
+          (cd dist && sha256sum *.tar.gz > checksums.txt)
+          ls -lh dist/
+          cat dist/checksums.txt
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: Release ${{ steps.meta.outputs.tag }}
+          generate_release_notes: true
+          files: dist/*
